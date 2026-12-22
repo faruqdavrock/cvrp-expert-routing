@@ -1,0 +1,122 @@
+diff -ru a/CVRP/LEHD_main/CVRP/VRPTrainer.py b/CVRP/LEHD_main/CVRP/VRPTrainer.py
+--- a/CVRP/LEHD_main/CVRP/VRPTrainer.py	2026-12-22 14:26:37.135019460 +0000
++++ b/CVRP/LEHD_main/CVRP/VRPTrainer.py	2026-12-22 14:26:37.141019460 +0000
+@@ -28,8 +28,10 @@
+         self.logger = getLogger(name='trainer')
+         self.result_folder = get_result_folder()
+         self.result_log = LogData()
+-        random_seed = 22
++        random_seed = self.trainer_params.get('seed', 22)
+         torch.manual_seed(random_seed)
++        np.random.seed(random_seed)
++        self.logger.info(f'Using random_seed = {random_seed}')
+         # cuda
+         USE_CUDA = self.trainer_params['use_cuda'] # True
+         if USE_CUDA:
+@@ -102,6 +104,16 @@
+         print(self.env.raw_data_nodes.shape, 'C_min',torch.min(self.env.raw_data_capacity), 'C_max',torch.max(self.env.raw_data_capacity))
+ 
+ 
++        # Faithful resume (added): in an uninterrupted run, the next epoch starts right after the
++        # validation pass, and validation calls torch.manual_seed(12). Replaying the last validation
++        # pass restores that RNG state, so the next epoch's shuffle matches an uninterrupted run.
++        model_load = self.trainer_params['model_load']
++        if model_load['enable'] and self.trainer_params.get('validate_data'):
++            self.logger.info('Resume: replaying last validation pass to restore RNG state')
++            main_validate(model_load['epoch'], model_load['path'], use_RRC=False,
++                          cuda_device_num=self.trainer_params['cuda_device_num'],
++                          validate_data=self.trainer_params['validate_data'][-1][0])
++
+         save_gap = []
+         for epoch in range(self.start_epoch, self.trainer_params['epochs']+1):
+             self.logger.info('=================================================================')
+@@ -154,6 +166,15 @@
+ 
+                 np.savetxt(self.result_folder+'/gap.txt',save_gap,delimiter=',',fmt='%s')
+ 
++                # Added: release GPU memory left behind by the validation testers (new model
++                # + 1,000-instance batch per capacity). Does not touch weights, optimizer or RNG.
++                import gc
++                gc.collect()
++                if torch.cuda.is_available():
++                    torch.cuda.empty_cache()
++                self.logger.info('Freed cached GPU memory after validation: {:.0f} MB still allocated'.format(
++                    torch.cuda.memory_allocated() / 2**20 if torch.cuda.is_available() else 0))
++
+             if all_done or (epoch % img_save_interval) == 0:
+                 image_prefix = '{}/img/checkpoint-{}'.format(self.result_folder, epoch)
+                 util_save_log_image_with_label(image_prefix, self.trainer_params['logging']['log_image_params_1'],self.result_log, labels=['train_score'])
+@@ -164,6 +185,15 @@
+                 self.logger.info("Now, printing log array...")
+                 util_print_log_array(self.logger, self.result_log)
+ 
++            # Added: optional early stop for this session. Runs after the checkpoint and the
++            # validation pass are saved, so the run resumes cleanly from this epoch.
++            stop_after = self.trainer_params.get('stop_after_epochs')
++            if stop_after and not all_done and (epoch - self.start_epoch + 1) >= stop_after:
++                self.logger.info(' *** Stopping after {} epoch(s) this session. Last saved: {}/checkpoint-{}.pt. '
++                                 'To continue, resume from this folder at epoch {}. *** '.format(
++                                     stop_after, self.result_folder, epoch, epoch))
++                break
++
+     def _train_one_epoch(self, epoch):
+ 
+         score_AM = AverageMeter()
+diff -ru a/CVRP/LEHD_main/CVRP/train.py b/CVRP/LEHD_main/CVRP/train.py
+--- a/CVRP/LEHD_main/CVRP/train.py	2026-12-22 14:26:37.193019461 +0000
++++ b/CVRP/LEHD_main/CVRP/train.py	2026-12-22 14:26:37.202019462 +0000
+@@ -2,9 +2,15 @@
+ USE_CUDA = not DEBUG_MODE
+ CUDA_DEVICE_NUM = 0
+ 
++SEED = 1  # <-- change this before each of the 5 runs (e.g. 22, 1, 2, 3, 4)
++STOP_AFTER_EPOCHS = 2  # stop this session after N epochs (None = train to the end)
++
+ # Path Config
+ import os
+ import sys
++# Added: reduce CUDA memory fragmentation (an OOM showed ~955 MB reserved but unusable).
++# Must be set before torch initialises CUDA. Changes memory layout only, not the training math.
++os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "max_split_size_mb:128,garbage_collection_threshold:0.8")
+ os.chdir(os.path.dirname(os.path.abspath(__file__)))
+ sys.path.insert(0, ".")
+ sys.path.insert(0, "..")
+@@ -85,10 +91,12 @@
+             'filename': 'style_loss_1.json'
+                },
+                },
++    'seed': SEED,
++    'stop_after_epochs': STOP_AFTER_EPOCHS,
+     'model_load': {
+-        'enable': False ,  # enable loading pre-trained model
+-        'path': './result/20230817_235537_train',  # directory path of pre-trained model and log files saved.
+-        'epoch': 40,  # epoch version of pre-trained model to laod.
++        'enable': True ,  # RESUME: set False when starting a fresh seed
++        'path': './result/20261129_052752_train_seed1',  # run folder to resume from
++        'epoch': 2,  # last completed epoch in that folder
+                   },
+     'validate_data':validate_data
+     }
+@@ -96,7 +104,7 @@
+ 
+ logger_params = {
+     'log_file': {
+-        'desc': 'train',
++        'desc': f'train_seed{SEED}',
+         'filename': 'log.txt'
+     }
+ }
+diff -ru a/CVRP/LEHD_main/utils/utils.py b/CVRP/LEHD_main/utils/utils.py
+--- a/CVRP/LEHD_main/utils/utils.py	2026-12-22 14:26:37.260019463 +0000
++++ b/CVRP/LEHD_main/utils/utils.py	2026-12-22 14:26:37.268019464 +0000
+@@ -340,5 +340,9 @@
+ 
+                     dst_filepath = filepath.format(post_index)
+ 
+-                shutil.copy(src_abspath, dst_filepath)
++                if os.path.exists(src_abspath):
++                    try:
++                        shutil.copy(src_abspath, dst_filepath)
++                    except OSError:
++                        pass
+ 

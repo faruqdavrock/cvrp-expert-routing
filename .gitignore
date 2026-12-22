@@ -1,0 +1,9 @@
+__pycache__/
+*.pt
+*.bak*
+*.tmp.npz
+log.txt
+CVRP/LEHD_main/data/
+CVRP/LEHD_main/CVRP/result/*_test_*/
+CVRP/LEHD_main/CVRP/result/*_train*/
+CVRP/LEHD_main/CVRP/result/boundary/data/

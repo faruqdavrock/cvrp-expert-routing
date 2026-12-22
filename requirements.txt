@@ -1,0 +1,4 @@
+# Analisis dan pelabelan HGS (versi yang dipakai pada studi pendahuluan)
+numpy==2.5.5
+scipy==1.18.1
+hygese==0.1.0
