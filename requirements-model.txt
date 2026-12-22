@@ -1,0 +1,3 @@
+# Menjalankan model pada studi pendahuluan (lingkungan terpisah dari requirements.txt)
+# Build yang dipakai: 2.15.0+cu134 (CUDA 13.4)
+torch==2.15.0

@@ -47,7 +47,7 @@ Seed bootstrap tetap, sehingga angkanya sama dengan berkas ringkasan `.csv`.
    ```
 
 2. Unduh data uji dan checkpoint lewat tautan pada README repositori dasar. Letakkan data di `CVRP/LEHD_main/data/testset/`, dan checkpoint di `CVRP/LEHD_main/CVRP/result/20250118_221129_train/checkpoint-40.pt`.
-3. Pasang PyTorch dan dependensi lain sesuai README repositori dasar.
+3. Pasang PyTorch dan dependensi lain. Studi pendahuluan memakai PyTorch 2.15.0 dengan CUDA 13.4 (`requirements-model.txt`); versi pustaka lain mengikuti README repositori dasar.
 4. Jalankan skrip dari `CVRP/LEHD_main/CVRP/`, misalnya `python test_paired.py`.
 
 `test_paired.py`, `test_boundary.py`, dan `test_equal_budget.py` melewati sel yang hasilnya sudah ada. Pindahkan dahulu folder `result/paired` atau `result/boundary` bila ingin menghitung ulang. Untuk pemeriksaan singkat, jalankan `python test_equal_budget.py quick` (100 instans).
