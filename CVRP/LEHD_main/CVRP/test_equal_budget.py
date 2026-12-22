@@ -20,7 +20,7 @@
 
 # ---------------- settings: edit these ----------------
 DATASETS = ['longtailed']           # also available: 'uniform'
-CAPACITIES = [100, 200, 300]        # files also exist for 10, 50, 400, 500
+CAPACITIES = [50, 100, 200, 300]    # files also exist for 10, 400, 500
 TEST_EPISODES = 10000               # instances per run
 N_TUNE = 2000                       # the first N_TUNE instances only pick the best single head
 BATCH_SIZE = 2500                   # lower it if you hit CUDA out of memory
